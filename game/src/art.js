@@ -593,6 +593,7 @@ function drawObject(ctx, o) {
   ctx.translate(o.x, o.y);
   if (o.flip) ctx.scale(-1, 1);
   if (o.rot) ctx.rotate(o.rot);
+  if (o.alpha != null) ctx.globalAlpha = o.alpha;
   fn(ctx, o);
   ctx.restore();
 }

@@ -1,6 +1,7 @@
 /* TWINLIGHT ATELIER — a spot-the-difference game in twelve scenes.
    Two near-identical pictures, a counter of what remains, markers on
-   every find. Campaign, a daily twin, zen and blitz modes; hints,
+   every find. Campaign, daily, blitz, zen and expert modes; blink-compare,
+   hints,
    streaks, mistake penalties, stars, a gallery and twelve medals.
    Everything is drawn in code — no images, no network. */
 'use strict';
@@ -84,6 +85,9 @@ function toast(msg) {
 
 /* ---------------- level generation ---------------- */
 const FLIPPABLE = ['boat', 'bird', 'cat', 'fish', 'kite', 'train', 'guitar', 'frog', 'owl', 'bee', 'butterfly'];
+/* round or radially symmetric pieces look the same tilted — never pick them */
+const UNTILTABLE = ['sun', 'moon', 'star', 'cloud', 'gem', 'apple', 'pumpkin',
+  'balloon', 'planet', 'wave', 'shell', 'flower'];
 function hueOf(hex) {
   const n = parseInt(hex.slice(1), 16);
   const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
@@ -102,9 +106,13 @@ function buildLevel(sceneIdx, seed, diffCount) {
   const objects = scene.build(rng);
   const right = objects.map(o => Object.assign({}, o));
   const subtle = Math.min(1, sceneIdx / 11);
+  /* expert hunts 15: widen the pool to smaller, nearer-edge pieces */
+  const expert = diffCount >= 15;
   const candidates = objects
     .map((o, i) => ({ o, i }))
-    .filter(({ o }) => o.s >= 46 && o.x > 44 && o.x < PW - 44 && o.y > 40 && o.y < PH - 34)
+    .filter(({ o }) => expert
+      ? o.s >= 34 && o.x > 36 && o.x < PW - 36 && o.y > 32 && o.y < PH - 28
+      : o.s >= 46 && o.x > 44 && o.x < PW - 44 && o.y > 40 && o.y < PH - 34)
     .sort(() => rng() - .5);
   const typeBag = [];
   while (typeBag.length < diffCount) {
@@ -113,10 +121,10 @@ function buildLevel(sceneIdx, seed, diffCount) {
   const diffs = [];
   const used = new Set();
   let guard = 0;
-  while (diffs.length < diffCount && guard++ < 400) {
+  while (diffs.length < diffCount && guard++ < (expert ? 900 : 400)) {
     let type = typeBag[diffs.length];
     if (type === 'extra') {
-      const spot = findEmptySpot(rng, objects, diffs);
+      const spot = findEmptySpot(rng, objects, diffs, expert);
       if (!spot) { typeBag[diffs.length] = 'colour'; continue; }
       const [kind, col, label] = EXTRA_KINDS[Math.floor(rng() * EXTRA_KINDS.length)];
       /* late scenes: appeared objects shrink, so they hide in the crowd */
@@ -127,13 +135,18 @@ function buildLevel(sceneIdx, seed, diffCount) {
         r: 42, found: false, label, detail: label + ' appeared in the right picture' });
       continue;
     }
-    const spacing = guard > 240 ? 40 : guard > 120 ? 58 : 82;
-    const pick = candidates.find(({ o, i }) => !used.has(i) &&
-      diffs.every(d => Math.hypot(d.x - o.x, d.y - o.y) > spacing) &&
-      (type !== 'flip' || FLIPPABLE.includes(o.k))) ||
-      (guard > 240 ? candidates.find(({ i }) => !used.has(i)) : null);
+    const spacing = diffCount >= 15
+      ? (guard > 180 ? 34 : guard > 90 ? 48 : guard > 40 ? 64 : 82)
+      : (guard > 240 ? 40 : guard > 120 ? 58 : 82);
+    const typeOk = o => (type !== 'flip' || FLIPPABLE.includes(o.k)) &&
+      (type !== 'tilted' || !UNTILTABLE.includes(o.k));
+    const pick = candidates.find(({ o, i }) => !used.has(i) && typeOk(o) &&
+      diffs.every(d => Math.hypot(d.x - o.x, d.y - o.y) > spacing)) ||
+      (guard > 240 ? candidates.find(({ o, i }) => !used.has(i) && typeOk(o)) : null);
     if (!pick) {
-      if (type === 'flip') { typeBag[diffs.length] = 'colour'; continue; }
+      /* expert scenes with few big pieces top up with appeared objects */
+      if (expert && guard > 100) { typeBag[diffs.length] = 'extra'; continue; }
+      if (type === 'flip' || type === 'tilted') { typeBag[diffs.length] = 'colour'; continue; }
       if (guard < 300) continue;
       break;
     }
@@ -169,16 +182,26 @@ function buildLevel(sceneIdx, seed, diffCount) {
     } else if (type === 'flip') {
       r.flip = !o.flip;
       d.detail = o.label + ' flipped to face the other way';
+    } else if (type === 'tilted') {
+      /* early scenes lean hard; the finale only lists a little */
+      r.rot = (o.rot || 0) + (0.34 - subtle * 0.17) * (rng() > .5 ? 1 : -1);
+      d.detail = o.label + ' tilted sideways';
+    } else if (type === 'faded') {
+      /* early fades wash right out; late ones only pale */
+      r.alpha = 0.42 + subtle * 0.24;
+      d.detail = o.label + ' faded pale';
     }
     diffs.push(d);
   }
   return { scene, sceneIdx, seed, objects, right: right.filter(o => !o.gone), diffs };
 }
-function findEmptySpot(rng, objects, diffs) {
-  for (let tries = 0; tries < 60; tries++) {
-    const x = 64 + rng() * (PW - 128), y = 70 + rng() * (PH - 140);
-    const clear = objects.every(o => Math.hypot(o.x - x, o.y - y) > Math.max(58, o.s * .62)) &&
-      diffs.every(d => Math.hypot(d.x - x, d.y - y) > 92);
+function findEmptySpot(rng, objects, diffs, relaxed) {
+  for (let tries = 0; tries < (relaxed ? 160 : 60); tries++) {
+    const m = relaxed ? 48 : 64;
+    const x = m + rng() * (PW - m * 2), y = (relaxed ? 52 : 70) + rng() * (PH - (relaxed ? 104 : 140));
+    const clear = objects.every(o => Math.hypot(o.x - x, o.y - y) >
+        (relaxed ? Math.max(46, o.s * .5) : Math.max(58, o.s * .62))) &&
+      diffs.every(d => Math.hypot(d.x - x, d.y - y) > (relaxed ? 58 : 92));
     if (clear) return { x, y };
   }
   return null;
@@ -260,8 +283,8 @@ function header(active) {
   return `<div class="topbar">
     <div class="logo"><span class="twin">TWIN</span>LIGHT ATELIER
       <small>SPOT THE DIFFERENCE</small></div>
-    <div class="tagline">Twelve hand-drawn scenes, two near-identical pictures —
-      find every difference before the light runs out.</div>
+    <div class="tagline">Twelve hand-drawn scenes, eight kinds of trick —
+      hold Blink to flash the twin against the original.</div>
     <div class="spacer"></div>
     <button class="navbtn ${active === 'menu' ? 'on' : ''}" data-nav="menu">🏠 Menu</button>
     <button class="navbtn ${active === 'ach' ? 'on' : ''}" data-nav="ach">🏅 Medals ${Object.keys(save.ach).length}/12</button>
@@ -290,6 +313,7 @@ function dailySeed() {
   return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 }
 function showMenu() {
+  stopBlink();
   stopTimer();
   G = null;
   const cleared = Object.keys(save.stars).length;
@@ -299,13 +323,13 @@ function showMenu() {
       <h1>Two pictures.<br><span class="gold">Twelve scenes.</span><br>
       <span class="red">Every difference counts.</span></h1>
       <p>Each scene hides colour swaps, vanished and appeared objects, moves,
-      resizes and flips. Click either picture to mark a find — streaks multiply
-      your score, wrong clicks cost five seconds but answer Warm or Cold, and
-      three hints are always in
-      your pocket.</p>
+      resizes, flips, tilts and fades. Click either picture to mark a find —
+      hold <b>Blink</b> to flash the twin against the original, streaks
+      multiply your score, wrong clicks answer Warm or Cold, and three hints
+      ride in your pocket.</p>
       <div class="heroNums">
         <div class="n"><b>12</b><span>SCENES</span></div>
-        <div class="n"><b>6</b><span>DIFFERENCE TYPES</span></div>
+        <div class="n"><b>8</b><span>DIFFERENCE TYPES</span></div>
         <div class="n"><b>${totalStars()}/36</b><span>STARS EARNED</span></div>
         <div class="n"><b>${cleared}/12</b><span>SCENES CLEARED</span></div>
         <div class="n"><b>${save.stats.finds}</b><span>FINDINGS SO FAR</span></div>
@@ -328,13 +352,18 @@ function showMenu() {
         <span class="badge">NO TIMER</span></span>
         <div class="d">No clock, no penalties — just you, two pictures and a
         cup of tea. Pick any unlocked scene below.</div></button>
+      <button class="mode" id="m-expert"><span class="t">🦉 Expert
+        <span class="badge">15 · NO HINTS</span></span>
+        <div class="d">A random scene, 15 differences, 150 seconds, zero hints
+        and no warm/cold answers. Blink-compare is your only friend.</div></button>
     </div>
   </div>
   <div class="sectionTitle">🖼 The Gallery <small>— click an unlocked scene to play it;
     stars show your best</small></div>
   <div class="gallery">${SCENES.map((s, i) => galleryCard(s, i)).join('')}</div>
   <div class="footer">TWINLIGHT ATELIER · every picture drawn in code ·
-    click either twin · H hint · P pause · arrows + Enter also play</div>`;
+    click either twin · hold Blink (B) to blink-compare · H hint · P pause ·
+    arrows + Enter also play</div>`;
   wireNav();
   document.getElementById('m-campaign').onclick = () =>
     startGame(Math.min(11, save.unlocked - 1), 'campaign');
@@ -346,6 +375,8 @@ function showMenu() {
     startGame(Math.floor(Math.random() * 12), 'blitz', (Math.random() * 1e9) | 0, 12);
   document.getElementById('m-zen').onclick = () =>
     startGame(Math.min(11, save.unlocked - 1), 'zen');
+  document.getElementById('m-expert').onclick = () =>
+    startGame(Math.floor(Math.random() * 12), 'expert', (Math.random() * 1e9) | 0, 15);
   document.querySelectorAll('.gcard').forEach(card => {
     const i = +card.dataset.scene;
     const cv = card.querySelector('canvas');
@@ -404,8 +435,11 @@ function showHowTo() {
     <ul class="howto">
       <li>👁 <b>Compare the twins.</b> The counter tells you how many
         differences remain; the chips below sort them by type.</li>
-      <li>🎨 <b>Six kinds of trick:</b> colour swaps, objects that vanished,
-        objects that appeared, moves, resizes and flips.</li>
+      <li>🎨 <b>Eight kinds of trick:</b> colour swaps, objects that vanished,
+        objects that appeared, moves, resizes, flips, tilts and fades.</li>
+      <li>👁 <b>Blink-compare:</b> hold the <b>Blink</b> button (or the
+        <b class="kbd">B</b> key) and the right picture flashes between twin
+        and original — whatever flickers is a difference.</li>
       <li>🖱 <b>Click either picture</b> on a difference to ring it on both.
         A wrong click costs <b>5 seconds</b> and breaks your streak.</li>
       <li>🟠 <b>Warm or cold:</b> a wrong click near a hidden difference
@@ -417,6 +451,8 @@ function showHowTo() {
       <li>🔍 <b>Lens</b> (L) magnifies under your cursor. Keyboard:
         <b class="kbd">←↑→↓</b> move the ring, <b class="kbd">Enter</b> marks,
         <b class="kbd">Tab</b> switches picture, <b class="kbd">P</b> pauses.</li>
+      <li>🦉 <b>Expert mode:</b> 15 differences in 150 seconds, no hints and
+        no warm/cold answers — wrong clicks just cost five seconds.</li>
       <li>⭐ <b>Stars:</b> finish fast, mistake-free and hint-free for three.</li>
     </ul>
     <div class="btnrow"><button class="act" id="how-close">Back to the pictures</button></div>
@@ -435,12 +471,14 @@ function startGame(sceneIdx, mode, seed, diffCount) {
   seed = seed || ((Math.random() * 1e9) | 0);
   diffCount = diffCount || scene.diffs;
   const level = buildLevel(sceneIdx, seed, diffCount);
+  stopBlink();
   G = {
     level, mode, sceneIdx,
-    timeLeft: mode === 'blitz' ? 90 : scene.time,
-    timeTotal: mode === 'blitz' ? 90 : scene.time,
+    timeLeft: mode === 'blitz' ? 90 : mode === 'expert' ? 150 : scene.time,
+    timeTotal: mode === 'blitz' ? 90 : mode === 'expert' ? 150 : scene.time,
     score: 0, streak: 0, bestStreak: 0, mistakes: 0,
-    hints: 3, hintsUsed: 0, hintDiff: null, hintUntil: 0,
+    hints: mode === 'expert' ? 0 : 3, hintsUsed: 0, hintDiff: null, hintUntil: 0,
+    blink: false, blinkShowOriginal: false,
     log: [], wrong: null, floaters: [], paused: false, over: false,
     lens: false, lensPos: null,
     crosshair: { side: 'right', x: PW / 2, y: PH / 2 },
@@ -463,7 +501,8 @@ function tick() {
 }
 function remaining() { return G.level.diffs.filter(d => !d.found).length; }
 function modeLabel() {
-  return { campaign: 'Campaign', daily: 'Daily Twin', blitz: 'Blitz', zen: 'Zen' }[G.mode];
+  return { campaign: 'Campaign', daily: 'Daily Twin', blitz: 'Blitz', zen: 'Zen',
+    expert: 'Expert' }[G.mode];
 }
 function renderPlay() {
   const { scene } = G.level;
@@ -498,13 +537,15 @@ function renderPlay() {
     <div class="actions">
       <div class="pips" id="pips"></div>
       <button class="act" id="btn-hint">💡 Hint ×3</button>
+      <button class="act alt" id="btn-blink" title="Hold to blink-compare (B)">👁 Blink</button>
       <button class="act alt" id="btn-lens">🔍 Lens</button>
       <button class="act alt" id="btn-pause">⏸</button>
       <button class="act alt" id="btn-restart">↻</button>
     </div>
   </div>
-  <div class="footer">${esc(scene.sub)} · wrong click −5s · H hint · L lens ·
-    P pause · arrows + Enter mark a find</div>`;
+  <div class="footer">${esc(scene.sub)} · wrong click −5s ·
+    ${G.mode === 'expert' ? 'no hints, no warm/cold · ' : ''}hold Blink (B)
+    to blink-compare · H hint · L lens · P pause · arrows + Enter mark a find</div>`;
   wireNav();
   ['left', 'right'].forEach(side => {
     const cv = document.getElementById('cv-' + side);
@@ -522,6 +563,11 @@ function renderPlay() {
     cv.addEventListener('mouseleave', () => { if (G) { G.lensPos = null; paintTwins(); } });
   });
   document.getElementById('btn-hint').onclick = useHint;
+  const blinkBtn = document.getElementById('btn-blink');
+  blinkBtn.addEventListener('pointerdown', e => { e.preventDefault(); startBlink(); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev =>
+    blinkBtn.addEventListener(ev, stopBlink));
+  blinkBtn.addEventListener('contextmenu', e => e.preventDefault());
   document.getElementById('btn-lens').onclick = () => {
     G.lens = !G.lens;
     document.getElementById('btn-lens').textContent = G.lens ? '🔍 Lens on' : '🔍 Lens';
@@ -544,7 +590,9 @@ function paintTwins() {
     const cv = document.getElementById('cv-' + side);
     if (!cv) return;
     const ctx = cv.getContext('2d');
-    paintScene(ctx, G.level, side, {
+    /* blink-compare: the right panel flashes the original over the twin */
+    const eff = side === 'right' && G.blink && G.blinkShowOriginal ? 'left' : side;
+    paintScene(ctx, G.level, eff, {
       hintDiff: G.hintDiff, wrong: G.wrong, floaters: G.floaters,
       reveal: G.over && remaining() > 0,
       crosshair: G.showCross ? G.crosshair : null,
@@ -555,7 +603,7 @@ function paintTwins() {
       ctx.beginPath(); ctx.arc(x, y, R0, 0, Math.PI * 2); ctx.clip();
       ctx.fillStyle = '#fffaf0'; ctx.fillRect(x - R0, y - R0, R0 * 2, R0 * 2);
       ctx.translate(x, y); ctx.scale(zoom, zoom); ctx.translate(-x, -y);
-      paintScene(ctx, G.level, side, { hintDiff: G.hintDiff });
+      paintScene(ctx, G.level, eff, { hintDiff: G.hintDiff });
       ctx.restore();
       ctx.beginPath(); ctx.arc(x, y, R0, 0, Math.PI * 2);
       ctx.strokeStyle = '#26303f'; ctx.lineWidth = 4; ctx.stroke();
@@ -631,11 +679,13 @@ function guess(side, x, y) {
     G.mistakes++;
     G.streak = 0;
     if (G.mode !== 'zen') G.timeLeft = Math.max(0, G.timeLeft - 5);
-    const warm = nearestUnfoundDistance(G.level.diffs, side, x, y) < 95;
+    const warm = G.mode !== 'expert' &&
+      nearestUnfoundDistance(G.level.diffs, side, x, y) < 95;
     G.wrong = { side, x, y, at: Date.now(), warm };
     if (warm) { tone(520, .18, 'triangle', .11); tone(700, .2, 'triangle', .08, .08); }
     else sfx.wrong();
-    toast(warm ? '🟠 Warm — something nearby differs'
+    toast(G.mode === 'expert' ? '🧊 No warm/cold in Expert — −5s'
+      : warm ? '🟠 Warm — something nearby differs'
       : '🧊 Cold — nothing differs near there');
     const panel = document.getElementById('panel-' + side);
     if (panel) { panel.classList.remove('shake'); void panel.offsetWidth; panel.classList.add('shake'); }
@@ -687,6 +737,7 @@ function togglePause() {
 function endGame(won) {
   if (!G || G.over) return;
   G.over = true;
+  stopBlink();
   stopTimer();
   const scene = G.level.scene;
   const timeBonus = won && G.mode !== 'zen' ? Math.round(G.timeLeft) * 4 : 0;
@@ -749,6 +800,34 @@ function endGame(won) {
   window.__shotReady = true;
 }
 
+/* ---------------- blink-compare ---------------- */
+let blinkTimer = null;
+function startBlink() {
+  if (!G || G.paused || G.over || G.blink) return;
+  G.blink = true;
+  G.blinkShowOriginal = true;
+  blinkTimer = setInterval(() => {
+    if (!G || !G.blink) return;
+    G.blinkShowOriginal = !G.blinkShowOriginal;
+    paintTwins(); updateBlinkChrome();
+  }, 450);
+  paintTwins(); updateBlinkChrome();
+}
+function stopBlink() {
+  if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; }
+  if (!G || !G.blink) return;
+  G.blink = false;
+  G.blinkShowOriginal = false;
+  paintTwins(); updateBlinkChrome();
+}
+function updateBlinkChrome() {
+  const btn = document.getElementById('btn-blink');
+  if (btn) btn.classList.toggle('blinking', !!(G && G.blink));
+  const label = document.querySelector('#panel-right .plabel');
+  if (label) label.textContent = G && G.blink
+    ? (G.blinkShowOriginal ? '◀ ORIGINAL · BLINK' : 'TWIN ▶ · BLINK') : 'TWIN ▶';
+}
+
 /* ---------------- keyboard ---------------- */
 document.addEventListener('keydown', e => {
   if (!G || document.querySelector('.overlay')) {
@@ -777,10 +856,15 @@ document.addEventListener('keydown', e => {
     c.side = c.side === 'left' ? 'right' : 'left';
     G.showCross = true;
     paintTwins();
-  } else if (e.key === 'h' || e.key === 'H') useHint();
+  } else if (e.key === 'b' || e.key === 'B') { if (!e.repeat) startBlink(); }
+  else if (e.key === 'h' || e.key === 'H') useHint();
   else if (e.key === 'l' || e.key === 'L') document.getElementById('btn-lens')?.click();
   else if (e.key === 'p' || e.key === 'P') togglePause();
   else if (e.key === 'm' || e.key === 'M') { save.muted = !save.muted; persist(); refreshHeader(); }
+});
+
+document.addEventListener('keyup', e => {
+  if (e.key === 'b' || e.key === 'B') stopBlink();
 });
 
 /* ---------------- staged screenshots & boot ---------------- */

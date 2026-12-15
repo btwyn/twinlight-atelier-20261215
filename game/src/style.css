@@ -85,10 +85,10 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ---------- bottom strip ---------- */
 .bottom { display: flex; gap: 10px; margin-top: 12px; align-items: stretch; }
-.chips { display: flex; gap: 7px; flex-wrap: wrap; align-content: center; flex: 1.5; }
+.chips { display: flex; gap: 5px; flex-wrap: wrap; align-content: center; flex: 1.5; }
 .chip {
   background: var(--card); border: 2px solid var(--line); border-radius: 999px;
-  padding: 5px 12px; font-size: 13px; font-weight: 700;
+  padding: 3px 9px; font-size: 12px; font-weight: 700; white-space: nowrap;
 }
 .chip b { color: var(--red); }
 .chip.done { border-color: var(--green); color: var(--green); }
@@ -99,50 +99,52 @@ button { font-family: inherit; cursor: pointer; }
 }
 .log .k { font-size: 10.5px; letter-spacing: 2px; color: var(--ink2); font-weight: 700; }
 .log .found { color: var(--green); font-weight: 700; }
-.actions { display: flex; gap: 8px; align-items: center; }
+.actions { display: flex; gap: 6px; align-items: center; }
 .act {
-  border: 2.5px solid var(--ink); border-radius: 12px; padding: 10px 16px;
-  font-size: 15px; font-weight: 900; background: var(--gold); color: var(--ink);
+  border: 2.5px solid var(--ink); border-radius: 12px; padding: 9px 12px;
+  font-size: 14.5px; font-weight: 900; background: var(--gold); color: var(--ink);
+  white-space: nowrap;
   box-shadow: 0 3px 0 rgba(29,36,48,.35);
 }
 .act:hover { filter: brightness(1.07); }
 .act:disabled { opacity: .45; cursor: default; }
 .act.alt { background: var(--card); }
+.act.blinking { background: var(--red); color: #fff; border-color: var(--red); }
 .act.red { background: var(--red); color: #fff; }
-.pips { display: flex; gap: 5px; align-items: center; }
-.pip { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--ink2); background: #fff; }
+.pips { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; max-width: 132px; }
+.pip { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink2); background: #fff; }
 .pip.got { background: var(--green); border-color: var(--green); }
 
 /* ---------- menu / gallery ---------- */
 .hero { display: flex; gap: 14px; margin-top: 12px; }
 .heroCard {
   flex: 1.25; background: var(--ink); color: #fdf6e3; border-radius: 18px;
-  padding: 16px 22px; box-shadow: 0 6px 0 rgba(29,36,48,.25);
+  padding: 14px 20px; box-shadow: 0 6px 0 rgba(29,36,48,.25);
 }
-.heroCard h1 { font-size: 35px; line-height: 1.04; letter-spacing: .5px; }
+.heroCard h1 { font-size: 32px; line-height: 1.04; letter-spacing: .5px; }
 .heroCard h1 .gold { color: var(--gold); }
 .heroCard h1 .red { color: #ff7a5c; }
-.heroCard p { margin-top: 8px; font-size: 14.5px; line-height: 1.42; color: #e8dfc8; }
-.heroNums { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.heroCard p { margin-top: 7px; font-size: 14px; line-height: 1.4; color: #e8dfc8; }
+.heroNums { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .heroNums .n {
   background: #2b3446; border: 1.5px solid #4a5468; border-radius: 12px;
   padding: 6px 10px; text-align: center;
 }
 .heroNums .n b { display: block; font-size: 20px; color: var(--gold); }
 .heroNums .n span { font-size: 10.5px; letter-spacing: 1.6px; color: #cfc4a6; font-weight: 700; }
-.modes { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.modes { flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .mode {
   text-align: left; background: var(--card); border: 2.5px solid var(--ink);
-  border-radius: 14px; padding: 10px 15px; box-shadow: 0 4px 0 rgba(29,36,48,.2);
+  border-radius: 14px; padding: 7px 13px; box-shadow: 0 4px 0 rgba(29,36,48,.2);
 }
 .mode:hover { border-color: var(--red); }
-.mode .t { font-size: 17.5px; font-weight: 900; }
+.mode .t { font-size: 16.5px; font-weight: 900; }
 .mode .t .badge {
   float: right; background: var(--red); color: #fff; font-size: 11px;
   letter-spacing: 1.5px; padding: 3px 10px; border-radius: 999px;
 }
-.mode .d { font-size: 13px; color: var(--ink2); margin-top: 2px; line-height: 1.35; }
-.sectionTitle { font-size: 19.5px; font-weight: 900; margin: 12px 2px 8px; }
+.mode .d { font-size: 12.5px; color: var(--ink2); margin-top: 1px; line-height: 1.3; }
+.sectionTitle { font-size: 19.5px; font-weight: 900; margin: 10px 2px 7px; }
 .sectionTitle small { font-size: 13px; color: var(--ink2); font-weight: 400; font-style: italic; }
 .gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .gcard {

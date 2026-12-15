@@ -217,6 +217,12 @@ const SCENES = [
       hills(ctx, '#7a5f8f', '#5d4a73', 330);
       ctx.fillStyle = '#4a3b5e'; ctx.fillRect(0, 396, PW, PH - 396);
       bunting(ctx, 30, [PAL.gold, PAL.rose, PAL.teal, PAL.coral]);
+      E(ctx, 300, 450, 252, 18, '#5d4a73', 2);
+      E(ctx, 300, 450, 196, 12, '#7a5f8f', 1.5);
+      R(ctx, 8, 404, 58, 42, '#6f4525', 3, 2.2);
+      L(ctx, 8, 425, 66, 425, '#4a2f18', 3);
+      R(ctx, 534, 404, 58, 42, '#6f4525', 3, 2.2);
+      L(ctx, 534, 425, 592, 425, '#4a2f18', 3);
       for (let i = 0; i < 3; i++) {
         const x = 24 + i * 196;
         P(ctx, [[x, 238], [x + 88, 196], [x + 176, 238]], i % 2 ? PAL.teal : PAL.red, 2.4);
@@ -447,7 +453,25 @@ const SCENES = [
     id: 'atelier', name: 'The Twinlight Atelier', sub: 'the finale — every trick in one room',
     sky: ['#f7ead0', '#f3dcb8'], diffs: 12, time: 170,
     back(ctx) {
+      /* wallpaper stripes, wainscot and a rug fill the wall and floor;
+         painted identically on both twins, behind every object */
+      ctx.fillStyle = 'rgba(138,90,51,.08)';
+      for (let x = 14; x < PW; x += 38) ctx.fillRect(x, 0, 17, 400);
+      ctx.fillStyle = '#e8c896'; ctx.fillRect(0, 334, PW, 66);
+      L(ctx, 0, 334, PW, 334, '#8a5a33', 4);
+      ctx.strokeStyle = 'rgba(138,90,51,.45)'; ctx.lineWidth = 2;
+      for (let x = 38; x < PW; x += 76) { ctx.beginPath(); ctx.moveTo(x, 342); ctx.lineTo(x, 394); ctx.stroke(); }
       floorBoards(ctx, '#c99a63', 400);
+      E(ctx, 300, 443, 242, 24, '#b8543f', 2.2);
+      E(ctx, 300, 443, 192, 16, '#d98a5f', 1.6);
+      E(ctx, 300, 443, 128, 9, '#e9c46a', 1.4);
+      bunting(ctx, 0, [PAL.red, PAL.teal, PAL.gold, PAL.rose, PAL.violet]);
+      R(ctx, 326, 36, 56, 68, '#fffaf0', 4, 2.4);
+      C(ctx, 354, 60, 13, PAL.rose, 1.8);
+      P(ctx, [[332, 98], [354, 72], [376, 98]], '#6fbf5e', 1.8);
+      R(ctx, 150, 214, 46, 56, '#fffaf0', 4, 2.2);
+      C(ctx, 173, 236, 11, PAL.gold, 1.8);
+      P(ctx, [[156, 264], [173, 244], [190, 264]], PAL.teal, 1.6);
       shelf(ctx, 28, 196, 330); shelf(ctx, 392, 196, 180);
       R(ctx, 392, 40, 180, 140, '#8a5a33', 6, 2.6);
       R(ctx, 404, 52, 156, 116, '#a8dcf0', 3, 2);
@@ -486,7 +510,7 @@ const SCENES = [
 ];
 
 /* Difference kinds: colour swap, vanished, appeared, moved, resized,
-   flipped. Each carries the words the found-log will read aloud. */
+   flipped, tilted, faded. Each carries the words the found-log reads. */
 const DIFF_TYPES = [
   { id: 'colour', name: 'Colour', icon: '🎨' },
   { id: 'missing', name: 'Vanished', icon: '👻' },
@@ -494,6 +518,8 @@ const DIFF_TYPES = [
   { id: 'moved', name: 'Moved', icon: '↔' },
   { id: 'size', name: 'Resized', icon: '⤢' },
   { id: 'flip', name: 'Flipped', icon: '🪞' },
+  { id: 'tilted', name: 'Tilted', icon: '📐' },
+  { id: 'faded', name: 'Faded', icon: '🌫' },
 ];
 const SWAP_COLOURS = ['#d93a2b', '#0e7c86', '#e9a13b', '#7c5cbf', '#43a45c',
   '#e87aa1', '#3a6ea5', '#e4572e', '#f2c14e', '#d95d7b'];
