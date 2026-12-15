@@ -1,7 +1,7 @@
 // TWINLIGHT ATELIER hand-in entry (Node 22+, standard library only).
 //
 // The game is the static site under game/ (index.html + src/art.js +
-// src/scenes.js + src/game.js + src/style.css, no build step, no
+// src/scenes.js + src/feedback.js + src/game.js + src/style.css, no build step, no
 // network). This program copies game/ and screenshots/ into the output
 // directory (MAKEFUN_OUTPUT_DIR, default /output) and writes
 // dossier.json there with the vendored make.fun library, under the
