@@ -84,6 +84,18 @@ function toast(msg) {
 
 /* ---------------- level generation ---------------- */
 const FLIPPABLE = ['boat', 'bird', 'cat', 'fish', 'kite', 'train', 'guitar', 'frog', 'owl', 'bee', 'butterfly'];
+function hueOf(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (!d) return 0;
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+function hueDistance(a, b) {
+  const d = Math.abs(hueOf(a) - hueOf(b)) % 360;
+  return Math.min(d, 360 - d);
+}
 function buildLevel(sceneIdx, seed, diffCount) {
   const scene = SCENES[sceneIdx];
   const rng = mulberry(seed);
@@ -107,7 +119,9 @@ function buildLevel(sceneIdx, seed, diffCount) {
       const spot = findEmptySpot(rng, objects, diffs);
       if (!spot) { typeBag[diffs.length] = 'colour'; continue; }
       const [kind, col, label] = EXTRA_KINDS[Math.floor(rng() * EXTRA_KINDS.length)];
-      const extra = O(kind, spot.x, spot.y, 58 + rng() * 18, col, label);
+      /* late scenes: appeared objects shrink, so they hide in the crowd */
+      const extra = O(kind, spot.x, spot.y,
+        64 - subtle * 20 + rng() * (18 - subtle * 6), col, label);
       right.push(extra);
       diffs.push({ id: diffs.length, type, x: spot.x, y: spot.y, rx: spot.x, ry: spot.y,
         r: 42, found: false, label, detail: label + ' appeared in the right picture' });
@@ -129,8 +143,13 @@ function buildLevel(sceneIdx, seed, diffCount) {
     const d = { id: diffs.length, type, x: o.x, y: o.y, rx: o.x, ry: o.y,
       r: Math.max(36, o.s * .52), found: false, label: o.label, detail: '' };
     if (type === 'colour') {
-      const options = SWAP_COLOURS.filter(c => c !== o.c);
-      r.c = options[Math.floor(rng() * options.length)];
+      /* late scenes swap to a neighbouring hue — red→orange, teal→green —
+         instead of jumping across the wheel where the eye catches it */
+      const options = SWAP_COLOURS.filter(c => c !== o.c)
+        .sort((a, b) => hueDistance(a, o.c) - hueDistance(b, o.c));
+      const pool = subtle > .66 ? options.slice(0, 2)
+        : subtle > .33 ? options.slice(0, 3) : options;
+      r.c = pool[Math.floor(rng() * pool.length)];
       d.detail = o.label + ' changed from ' + colourName(o.c) + ' to ' + colourName(r.c);
     } else if (type === 'missing') {
       r.gone = true;
@@ -175,7 +194,9 @@ function paintScene(ctx, level, side, opts) {
   scene.back(ctx);
   const list = (side === 'left' ? level.objects : level.right)
     .slice().sort((a, b) => a.y - b.y);
-  list.forEach(o => drawObject(ctx, o));
+  list.forEach(o => { objectGroundShadow(ctx, o); drawObject(ctx, o); });
+  paperGrainTexture(ctx, PW, PH);
+  vignetteOverlay(ctx, PW, PH);
   if (opts.markers !== false) {
     level.diffs.forEach(d => {
       const x = side === 'left' ? d.x : d.rx, y = side === 'left' ? d.y : d.ry;
@@ -207,8 +228,14 @@ function paintScene(ctx, level, side, opts) {
     ctx.beginPath(); ctx.arc(x, y, pulse * .62, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(233,161,59,.9)'; ctx.lineWidth = 3; ctx.stroke();
   }
-  if (opts.wrong && opts.wrong.side === side && Date.now() - opts.wrong.at < 700) {
+  if (opts.floaters) {
+    opts.floaters.filter(f => f.side === side).forEach(f =>
+      floatingScoreLabel(ctx, f.x, f.y, f.text, Date.now() - f.at));
+  }
+  if (opts.wrong && opts.wrong.side === side && Date.now() - opts.wrong.at < 1600) {
     const { x, y } = opts.wrong;
+    if (opts.wrong.warm) warmNearMissRing(ctx, x, y, Date.now() - opts.wrong.at);
+    else {
     ctx.strokeStyle = '#d93a2b'; ctx.lineWidth = 6; ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(x - 15, y - 15); ctx.lineTo(x + 15, y + 15);
@@ -216,6 +243,7 @@ function paintScene(ctx, level, side, opts) {
     ctx.stroke();
     ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(217,58,43,.5)'; ctx.lineWidth = 3; ctx.stroke();
+    }
   }
   if (opts.crosshair && opts.crosshair.side === side) {
     const { x, y } = opts.crosshair;
@@ -272,7 +300,8 @@ function showMenu() {
       <span class="red">Every difference counts.</span></h1>
       <p>Each scene hides colour swaps, vanished and appeared objects, moves,
       resizes and flips. Click either picture to mark a find — streaks multiply
-      your score, wrong clicks cost five seconds, and three hints are always in
+      your score, wrong clicks cost five seconds but answer Warm or Cold, and
+      three hints are always in
       your pocket.</p>
       <div class="heroNums">
         <div class="n"><b>12</b><span>SCENES</span></div>
@@ -379,6 +408,10 @@ function showHowTo() {
         objects that appeared, moves, resizes and flips.</li>
       <li>🖱 <b>Click either picture</b> on a difference to ring it on both.
         A wrong click costs <b>5 seconds</b> and breaks your streak.</li>
+      <li>🟠 <b>Warm or cold:</b> a wrong click near a hidden difference
+        rings amber and calls <b>Warm</b>; far away is <b>Cold</b>. Later
+        scenes swap colours to neighbouring hues and hide smaller extras,
+        so the hunt tightens as the gallery fills.</li>
       <li>🔥 <b>Streaks multiply:</b> consecutive finds are worth more.
         Three <b>hints</b> (H) pulse around a remaining difference.</li>
       <li>🔍 <b>Lens</b> (L) magnifies under your cursor. Keyboard:
@@ -408,7 +441,7 @@ function startGame(sceneIdx, mode, seed, diffCount) {
     timeTotal: mode === 'blitz' ? 90 : scene.time,
     score: 0, streak: 0, bestStreak: 0, mistakes: 0,
     hints: 3, hintsUsed: 0, hintDiff: null, hintUntil: 0,
-    log: [], wrong: null, paused: false, over: false,
+    log: [], wrong: null, floaters: [], paused: false, over: false,
     lens: false, lensPos: null,
     crosshair: { side: 'right', x: PW / 2, y: PH / 2 },
     startedAt: Date.now(),
@@ -425,7 +458,8 @@ function tick() {
   if (G.hintDiff && Date.now() > G.hintUntil) G.hintDiff = null;
   if (G.timeLeft <= 0) { G.timeLeft = 0; endGame(false); return; }
   updateStats();
-  if (G.hintDiff || (G.wrong && Date.now() - G.wrong.at < 750)) paintTwins();
+  if (G.hintDiff || (G.wrong && Date.now() - G.wrong.at < 1650) ||
+      (G.floaters && G.floaters.some(f => Date.now() - f.at < 1650))) paintTwins();
 }
 function remaining() { return G.level.diffs.filter(d => !d.found).length; }
 function modeLabel() {
@@ -511,7 +545,7 @@ function paintTwins() {
     if (!cv) return;
     const ctx = cv.getContext('2d');
     paintScene(ctx, G.level, side, {
-      hintDiff: G.hintDiff, wrong: G.wrong,
+      hintDiff: G.hintDiff, wrong: G.wrong, floaters: G.floaters,
       reveal: G.over && remaining() > 0,
       crosshair: G.showCross ? G.crosshair : null,
     });
@@ -559,7 +593,7 @@ function updateStats() {
     `<span class="pip ${d.found ? 'got' : ''}"></span>`).join('');
   const logBody = document.getElementById('log-body');
   if (logBody && G.log.length) {
-    logBody.innerHTML = G.log.slice(-2).map(s =>
+    logBody.innerHTML = G.log.slice(-3).map(s =>
       `<div class="found">✓ ${esc(s)}</div>`).join('');
   }
   const hintBtn = document.getElementById('btn-hint');
@@ -579,6 +613,10 @@ function guess(side, x, y) {
     const gain = 100 + (G.streak - 1) * 25;
     G.score += gain;
     G.log.push(hit.detail + '  (+' + gain + ')');
+    G.floaters = (G.floaters || []).filter(f => Date.now() - f.at < 1600);
+    G.floaters.push({ side, text: '+' + gain, at: Date.now(),
+      x: side === 'left' ? hit.x : hit.rx, y: side === 'left' ? hit.y : hit.ry });
+    setTimeout(paintTwins, 1650);
     save.stats.finds++;
     save.stats.bestStreak = Math.max(save.stats.bestStreak, G.bestStreak);
     persist();
@@ -593,12 +631,16 @@ function guess(side, x, y) {
     G.mistakes++;
     G.streak = 0;
     if (G.mode !== 'zen') G.timeLeft = Math.max(0, G.timeLeft - 5);
-    G.wrong = { side, x, y, at: Date.now() };
-    sfx.wrong();
+    const warm = nearestUnfoundDistance(G.level.diffs, side, x, y) < 95;
+    G.wrong = { side, x, y, at: Date.now(), warm };
+    if (warm) { tone(520, .18, 'triangle', .11); tone(700, .2, 'triangle', .08, .08); }
+    else sfx.wrong();
+    toast(warm ? '🟠 Warm — something nearby differs'
+      : '🧊 Cold — nothing differs near there');
     const panel = document.getElementById('panel-' + side);
     if (panel) { panel.classList.remove('shake'); void panel.offsetWidth; panel.classList.add('shake'); }
     paintTwins(); updateStats();
-    setTimeout(paintTwins, 720);
+    setTimeout(paintTwins, 1650);
     if (G.mode !== 'zen' && G.timeLeft <= 0) endGame(false);
   }
 }
@@ -742,32 +784,71 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------------- staged screenshots & boot ---------------- */
+function stageSave() {
+  /* one consistent mid-campaign save behind every staged shot:
+     11 scenes cleared, 26/36 stars, 5/12 medals, scene 12 unlocked */
+  save.stars = { harbor: 3, bakery: 3, garden: 2, library: 3, market: 2,
+    station: 2, beach: 3, farm: 2, observatory: 2, toyshop: 2, winter: 2 };
+  save.unlocked = 12;
+  save.ach = { first: 1, sharp: 1, streak5: 1, finds50: 1, half: 1 };
+  save.stats = Object.assign(save.stats, { finds: 132, bestStreak: 7,
+    bestScore: 2140, clears: 11, perfect: 2, noHintClears: 2, hints: 9 });
+}
+function stageFound(level, n) {
+  /* farthest-point picks, so the green rings spread across the picture */
+  const picked = [];
+  while (picked.length < n) {
+    let best = null, bestScore = -1;
+    level.diffs.forEach(d => {
+      if (picked.includes(d)) return;
+      const score = picked.length
+        ? Math.min(...picked.map(p => Math.hypot(p.x - d.x, p.y - d.y)))
+        : d.x + d.y;
+      if (score > bestScore) { bestScore = score; best = d; }
+    });
+    picked.push(best);
+  }
+  picked.forEach(d => { d.found = true; });
+  return picked;
+}
+function stageLog(found) {
+  return found.map((d, i) => d.detail + '  (+' + (100 + i * 25) + ')');
+}
 function stageShot(name) {
+  stageSave();
   if (name === 'menu') { showMenu(); return; }
-  if (name === 'achievements') {
-    save.stars = { harbor: 3, bakery: 3, garden: 2, library: 3, market: 2, station: 2 };
-    save.unlocked = 8;
-    save.ach = { first: 1, sharp: 1, streak5: 1, finds50: 1, half: 1 };
-    save.stats = Object.assign(save.stats, { finds: 87, bestStreak: 7, bestScore: 2140, clears: 6 });
-    showAchievements();
-    return;
-  }
-  if (name === 'win') {
-    startGame(2, 'campaign', 20261215, 8);
-    G.level.diffs.forEach(d => { d.found = true; });
-    G.score = 1150; G.streak = 8; G.bestStreak = 8; G.mistakes = 0;
-    G.timeLeft = 74;
-    G.log = G.level.diffs.slice(-2).map(d => d.detail);
+  if (name === 'achievements') { showAchievements(); return; }
+  if (name === 'market') {
+    /* Night Market mid-hunt: 4 of 7 ringed, a warm near-miss still glowing */
+    startGame(4, 'campaign', 20261215);
+    const found = stageFound(G.level, 4);
+    G.score = 550; G.streak = 4; G.bestStreak = 4; G.mistakes = 1;
+    G.timeLeft = 92;
+    G.log = stageLog(found);
+    const hidden = G.level.diffs.find(d => !d.found);
+    for (const [dx, dy] of [[74, 0], [-74, 0], [0, 74], [0, -74], [56, 56], [-56, -56]]) {
+      const x = hidden.rx + dx, y = hidden.ry + dy;
+      if (x < 40 || x > PW - 40 || y < 44 || y > PH - 36) continue;
+      const clear = G.level.diffs.every(d =>
+        Math.hypot(d.rx - x, d.ry - y) > Math.max(44, d.r + 8));
+      if (clear && nearestUnfoundDistance(G.level.diffs, 'right', x, y) < 95) {
+        G.wrong = { side: 'right', x, y, at: Date.now(), warm: true };
+        break;
+      }
+    }
     paintTwins(); updateStats();
-    endGame(true);
+    window.__shotReady = true;
     return;
   }
-  /* cover: mid-hunt on the harbour — three ringed, seven still hiding */
-  startGame(0, 'campaign', 20261215, 10);
-  G.level.diffs.slice(0, 3).forEach(d => { d.found = true; });
-  G.score = 1240; G.streak = 4; G.bestStreak = 4; G.mistakes = 1;
-  G.timeLeft = 96;
-  G.log = G.level.diffs.slice(1, 3).map(d => d.detail);
+  /* cover: the finale itself — Scene 12, 5 of 12 ringed, 7 still hiding,
+     the newest find still floating its +200 over the right twin */
+  startGame(11, 'campaign', 20261215);
+  const found = stageFound(G.level, 5);
+  G.score = 750; G.streak = 5; G.bestStreak = 5; G.mistakes = 1;
+  G.timeLeft = 108;
+  G.log = stageLog(found);
+  const last = found[found.length - 1];
+  G.floaters = [{ side: 'right', x: last.rx, y: last.ry, text: '+200', at: Date.now() }];
   paintTwins(); updateStats();
   window.__shotReady = true;
 }
